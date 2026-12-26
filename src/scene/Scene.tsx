@@ -125,7 +125,7 @@ function Man2({
     mobileTimelineShift: 0.12,
   }
 
-  // 虹膜平移跟随：眼白固定不动，只有瞳孔/虹膜层在眼白范围内移动。
+  // 虹膜绕眼球球心旋转跟随：眼白固定不动，只有瞳孔/虹膜层在眼白范围内移动。
   // tanh 软限幅（中心灵敏、边缘渐缓）+ 硬钳制，点到屏幕边缘瞳孔也不顶眼角。
   const eye = {
     enabled: true,
@@ -182,13 +182,17 @@ function Man2({
             color: new THREE.Color(1.0, 0.98, 0.95),
           })
         }
-        // 小瞳孔候选：复刻版 1.42 放大过头、眼白被挤没，用户反馈瞳孔太大不够生动；
-        // 降到 1.15 露出更多眼白（线上版等效 1.0），灵性靠高光与光影层次；x 向保留反压扁系数
+        // 小瞳孔：复刻版 1.42 放大过头、眼白被挤没，用户反馈瞳孔太大不够生动；
+        // 降到 1.15 露出更多眼白（线上版等效 1.0），灵性靠高光与光影层次；x 向保留反压扁系数。
+        // 只放大盘面 x/z，y（眼球法线）保持 1：虹膜是贴在眼白球面（球心在 sclera 原点、
+        // 半径约 0.140）上的薄盖，y 向放大 1.15 会把薄盖沿法线推出约 0.021，侧面近景悬空分离。
         const irisScale = 1.15
-        o.scale.set(1.21951222 * irisScale, irisScale, irisScale)
+        o.scale.set(1.21951222 * irisScale, 1, irisScale)
         eyes.push({
           obj: o,
           bp: o.position.clone(),
+          cx: 0,
+          cz: 0,
           x: o.parent ? o.parent.position.x : o.position.x,
         })
       }
@@ -494,7 +498,7 @@ function Man2({
     }
 
     // 4) 虹膜跟随（用当前激活相机做屏幕投影）；桌面跟鼠标，移动端跟手指。
-    //    眼白固定，只有虹膜层平移：tanh 软限幅 + 硬钳制，瞳孔不顶眼角、眼白不突出。
+    //    眼白固定，只有虹膜层绕球心旋转：tanh 软限幅 + 硬钳制，瞳孔不顶眼角、眼白不突出。
     if (!eye.enabled || eyes.length === 0) return
 
     let ax = 0
@@ -528,11 +532,15 @@ function Man2({
         -eye.maxShiftZ,
         eye.maxShiftZ
       )
-      e.obj.position.x += (e.bp.x + dx - e.obj.position.x) * eye.smooth
-      e.obj.position.z += (e.bp.z + dz - e.obj.position.z) * eye.smooth
-      // 微小倾斜贴合眼球球面
-      e.obj.rotation.z = -e.obj.position.x * 5
-      e.obj.rotation.x = e.obj.position.z * 7
+      // 绕眼球球心旋转而非平移：虹膜薄盖始终贴合眼白球面，
+      // 平移会让薄盖离开球面曲率，侧面极近特写时悬空分离。
+      // 球心在 sclera 原点、虹膜中心距球心约 0.137，由目标平移量换算转角。
+      e.cx += (dx - e.cx) * eye.smooth
+      e.cz += (dz - e.cz) * eye.smooth
+      const irisR = 0.137
+      e.obj.rotation.z = -Math.asin(THREE.MathUtils.clamp(e.cx / irisR, -1, 1))
+      e.obj.rotation.x = Math.asin(THREE.MathUtils.clamp(e.cz / irisR, -1, 1))
+      e.obj.position.copy(e.bp)
     }
   })
 
