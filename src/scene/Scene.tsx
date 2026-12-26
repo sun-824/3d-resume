@@ -68,7 +68,7 @@ function GradientBackground() {
 // 所有光源（HDRI 环境 + 半球 + 主/补方向光）
 function Lights() {
   const c = {
-    envIntensity: 0.45,
+    envIntensity: 0.85,
     hemiIntensity: 1.15,
     hemiSky: '#ffffff',
     hemiGround: '#404040',
@@ -161,8 +161,31 @@ function Man2({
       if (o.name === 'focus-start' || o.name === 'focus-0') startPoint = o
       if (o.name === 'focus-works') focusNode = o
       if (POINTS.includes(o.name)) pmap[o.name] = o
+      // 眼白轻微暖灰压暗，接近 Work 版眼角的阴影感（不参与跟随）
+      if (/^sclera[LR]$/.test(o.name)) {
+        const mesh = o.isMesh ? o : o.children.find((c: any) => c.isMesh)
+        if (mesh && mesh.material && mesh.material.color) {
+          mesh.material = mesh.material.clone()
+          mesh.material.color.setRGB(0.93, 0.89, 0.85)
+        }
+      }
       // 只驱动虹膜层 irisL/R；眼白 scleraL/R 静态，不参与跟随
       if (/^iris[LR]$/.test(o.name)) {
+        // 虹膜用无光照材质呈现贴图原色深棕，避免穹面高光把瞳孔照成灰色
+        const mesh = o.isMesh ? o : o.children.find((c: any) => c.isMesh)
+        if (mesh) {
+          const src = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+          mesh.material = new THREE.MeshBasicMaterial({
+            map: src.map,
+            transparent: true,
+            side: THREE.DoubleSide,
+            color: new THREE.Color(1.0, 0.98, 0.95),
+          })
+        }
+        // 小瞳孔候选：复刻版 1.42 放大过头、眼白被挤没，用户反馈瞳孔太大不够生动；
+        // 降到 1.15 露出更多眼白（线上版等效 1.0），灵性靠高光与光影层次；x 向保留反压扁系数
+        const irisScale = 1.15
+        o.scale.set(1.21951222 * irisScale, irisScale, irisScale)
         eyes.push({
           obj: o,
           bp: o.position.clone(),
